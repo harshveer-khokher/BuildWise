@@ -1,0 +1,27 @@
+duckdb
+geopandas
+shapely>=2
+pyproj
+pyarrow
+pandas
+numpy
+scipy
+networkx
+rtree
+pymupdf
+opencv-python-headless
+pytesseract
+ezdxf
+earthengine-api
+osmnx
+fastapi
+uvicorn
+httpx
+requests
+python-dotenv
+matplotlib
+pillow
+pytest
+statsmodels
+scikit-learn
+playwright  # optional: atlas visual QA (python atlas/qa_screens.py)

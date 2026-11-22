@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garuda – Plot Compliance Map</title>
+<style>
+  :root { --high:#e5383b; --possible:#f4a261; --ok:#2a9d8f; --nodata:#9aa0a6; --panel:#ffffffee; --ink:#1f2328; }
+  html, body { height: 100%; margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  #map { position: absolute; inset: 0; }
+  .panel { position: absolute; z-index: 1000; background: var(--panel); border-radius: 10px; box-shadow: 0 2px 12px #0003; padding: 10px 12px; }
+  #controls { top: 12px; left: 12px; max-width: 300px; }
+  #controls h1 { font-size: 16px; margin: 0 0 6px; }
+  #controls label { display: block; margin: 4px 0; }
+  #controls select, #controls input { width: 100%; box-sizing: border-box; padding: 4px; margin-top: 2px; }
+  .legend span { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  #credit { bottom: 6px; left: 50%; transform: translateX(-50%); font-size: 12px; padding: 4px 10px; }
+  #stats { font-size: 12px; color: #555; margin-top: 6px; }
+  .pop h3 { margin: 0 0 4px; font-size: 15px; }
+  .pop table { border-collapse: collapse; margin: 6px 0; }
+  .pop td { padding: 1px 8px 1px 0; vertical-align: top; }
+  .pop .lvl-high { color: var(--high); font-weight: 600; }
+  .pop .lvl-possible { color: #c76d1c; font-weight: 600; }
+  .pop .lvl-within { color: var(--ok); }
+  .pop ul { margin: 4px 0; padding-left: 18px; }
+  #notice { top: 12px; right: 12px; max-width: 320px; font-size: 12px; display: none; }
+  @media (max-width: 600px) { #controls { max-width: calc(100% - 48px); } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="controls" class="panel">
+  <h1>Garuda · plot compliance</h1>
+  <label>Colour by
+    <select id="check">
+      <option value="flag_overall">Overall (worst check)</option>
+      <option value="flag_coverage">Ground coverage</option>
+      <option value="flag_encroachment">Encroachment</option>
+      <option value="flag_height">Height / storeys</option>
+      <option value="flag_setbacks">Setbacks / buildable zone</option>
+    </select></label>
+  <label><input type="checkbox" id="onlyflagged" style="width:auto"> Only flagged plots</label>
+  <label>Look up lat, lon
+    <input id="ll" placeholder="30.7399, 76.7662"></label>
+  <div class="legend">
+    <div><span style="background:var(--high)"></span>high</div>
+    <div><span style="background:var(--possible)"></span>possible</div>
+    <div><span style="background:var(--ok)"></span>within limits</div>
+    <div><span style="background:var(--nodata)"></span>no data</div>
+  </div>
+  <div id="stats">loading plots…</div>
+</div>
+<div id="notice" class="panel"></div>
+<div id="credit" class="panel">Building footprints: Google Open Buildings (CC BY 4.0) · Heights: Open Buildings 2.5D Temporal · Roads © OpenStreetMap contributors</div>
+
+<script src="/config.js"></script>
+<script>
+const CFG = window.GARUDA_CONFIG || {};
+const COLORS = { "high": "#e5383b", "possible": "#f4a261", "within limits": "#2a9d8f", "no data": "#9aa0a6" };
+let DATA = null, renderer = null;
+
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? "–" : Number(v).toFixed(d);
+const lvlClass = l => l === "high" ? "lvl-high" : l === "possible" ? "lvl-possible" : "lvl-within";
+const svLink = p => `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`;
+
+function popupHtml(p) {
+  const rows = [
+    ["Plot", `${p.plot_id}${p.plot_no ? " (No. " + p.plot_no + ")" : ""}`],
+    ["Sector", `${p.city === "chandigarh" ? "Chandigarh" : "Mohali"} ${p.sector}`],
+    ["Category", p.category || "–"],
+    ["Prescribed plot area", `${fmt(p.prescribed_area_m2)} m²`],
+    ["Traced plot area", `${fmt(p.plan_area_m2)} m²`],
+    ["Detected covered area", `${fmt(p.covered_area_m2)} m² (${fmt(p.coverage_pct_of_prescribed)}% of plot)`],
+    ["Max permitted covered", `${fmt(p.max_covered_m2)} m² (${fmt(p.permitted_coverage_pct)}%)`],
+    ["Built outside plot line", `${fmt(p.outside_plot_m2)} m²`],
+    ["Built outside buildable zone", p.outside_zone_m2 === null ? "–" : `${fmt(p.outside_zone_m2)} m²`],
+    ["Structures", p.n_structures ?? "–"],
+    ["Height / storeys", `${fmt(p.height_median_m)} m · ~${p.est_storeys ?? "–"} (permitted ${p.permitted_storeys ?? "–"} / ${fmt(p.permitted_height_m, 2)} m)`],
+    ["Plan placement", p.georef_quality],
+  ];
+  const checks = ["coverage", "encroachment", "height", "setbacks"].map(c =>
+    `<tr><td>${c}</td><td class="${lvlClass(p["flag_" + c])}">${p["flag_" + c] || "–"}</td></tr>`).join("");
+  const viol = (p.violations || []).length ? `<b>Flagged rules</b><ul>${p.violations.map(v => `<li>${v}</li>`).join("")}</ul>` : "<i>No rule flagged.</i>";
+  return `<div class="pop"><h3>${p.flag_overall === "high" ? "⚠ " : ""}${p.plot_id}</h3>
+    <table>${rows.map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td></tr>`).join("")}</table>
+    <table>${checks}</table>${viol}
+    <a href="${svLink(p)}" target="_blank" rel="noopener">Open Street View ↗</a></div>`;
+}
+
+function visible(p) {
+  const f = p[document.getElementById("check").value];
+  return !document.getElementById("onlyflagged").checked || f === "high" || f === "possible";
+}
+function colorOf(p) { return COLORS[p[document.getElementById("check").value]] || COLORS["no data"]; }
+
+function stats() {
+  const key = document.getElementById("check").value, c = {};
+  DATA.features.forEach(f => { const k = f.properties[key] || "no data"; c[k] = (c[k] || 0) + 1; });
+  document.getElementById("stats").textContent =
+    `${DATA.features.length.toLocaleString()} plots · ` + Object.entries(c).map(([k, v]) => `${k}: ${v.toLocaleString()}`).join(" · ");
+}
+
+async function lookup(lat, lon) {
+  const r = await fetch(`/lookup?lat=${lat}&lon=${lon}`);
+  if (!r.ok) { alert((await r.json()).detail || "No plot here"); return null; }
+  return r.json();
+}
+
+/* ---------------- Google Maps renderer ---------------- */
+function initGoogle() {
+  const map = new google.maps.Map(document.getElementById("map"), {
+    center: { lat: 30.715, lng: 76.75 }, zoom: 13, mapTypeId: "satellite", tilt: 0,
+    streetViewControl: true, mapTypeControlOptions: { mapTypeIds: ["satellite", "hybrid", "roadmap"] } });
+  map.data.addGeoJson(DATA);
+  const style = () => map.data.setStyle(f => {
+    const p = {}; f.forEachProperty((v, k) => p[k] = v);
+    return { visible: visible(p), fillColor: colorOf(p), fillOpacity: 0.45, strokeColor: colorOf(p), strokeWeight: 1 };
+  });
+  style();
+  const iw = new google.maps.InfoWindow();
+  map.data.addListener("click", e => {
+    const p = {}; e.feature.forEachProperty((v, k) => p[k] = v);
+    iw.setContent(popupHtml(p)); iw.setPosition(e.latLng); iw.open(map);
+  });
+  renderer = { restyle: style, goto: (lat, lon) => { map.setCenter({ lat, lng: lon }); map.setZoom(19); } };
+}
+
+/* ---------------- Leaflet fallback (no Maps key yet) ---------------- */
+function initLeaflet() {
+  const n = document.getElementById("notice");
+  n.style.display = "block";
+  n.innerHTML = "Google Maps key not set – showing Esri imagery instead. Add <code>GOOGLE_MAPS_API_KEY</code> to <code>.env</code> and restart <code>python -m garuda serve</code>.";
+  const map = L.map("map", { preferCanvas: true }).setView([30.715, 76.75], 13);   // canvas: ~33k polygons
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 20, maxNativeZoom: 19, attribution: "Imagery © Esri, Maxar · Google Open Buildings (CC BY 4.0) · © OpenStreetMap" }).addTo(map);
+  let layer = null;
+  const draw = () => {
+    if (layer) layer.remove();
+    layer = L.geoJSON(DATA, { filter: f => visible(f.properties),
+      style: f => ({ color: colorOf(f.properties), weight: 1, fillOpacity: 0.45 }),
+      onEachFeature: (f, l) => l.bindPopup(() => popupHtml(f.properties), { maxWidth: 360 }) }).addTo(map);
+  };
+  draw();
+  renderer = { restyle: draw, goto: (lat, lon) => map.setView([lat, lon], 19) };
+}
+
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+}
+
+(async function main() {
+  DATA = await (await fetch(CFG.dataUrl || "/viewer/data/plots_lite.geojson")).json();
+  stats();
+  if (CFG.mapsKey) {
+    window.initGoogle = initGoogle;
+    await loadScript(`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(CFG.mapsKey)}&callback=initGoogle&v=weekly`);
+  } else {
+    const css = document.createElement("link"); css.rel = "stylesheet";
+    css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.appendChild(css);
+    await loadScript("https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js");
+    initLeaflet();
+  }
+  ["check", "onlyflagged"].forEach(id => document.getElementById(id).addEventListener("change", () => { stats(); renderer && renderer.restyle(); }));
+  document.getElementById("ll").addEventListener("keydown", async e => {
+    if (e.key !== "Enter") return;
+    const m = e.target.value.split(/[ ,]+/).map(Number);
+    if (m.length < 2 || m.some(Number.isNaN)) return;
+    renderer && renderer.goto(m[0], m[1]);
+    const p = await lookup(m[0], m[1]);
+    if (p) console.log(p);
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+data/
+outputs/
+.env
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+# raw inputs / generated
+*.csv.gz
+cache/
+viewer/data/
+scratch_*.py
+atlas/data/
+
+# local-only: the college report (personal details)
+report/
