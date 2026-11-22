@@ -4,6 +4,7 @@ import { FileUsageBadge } from "./StatusBadge";
 import FindingsAccordion from "./FindingsAccordion";
 import ReportPanel from "./ReportPanel";
 import SiteGeometryPanel from "./SiteGeometryPanel";
+import GarudaPanel from "./GarudaPanel";
 import OverlaySvg from "./OverlaySvg";
 
 /** Results hierarchy per the design brief: overall factual counts (never a fabricated score),
@@ -72,6 +73,8 @@ export default function ResultsScreen({
       </div>
 
       <SiteGeometryPanel siteGeometry={siteGeometry} />
+
+      <GarudaPanel garuda={checksResult.garuda} model={model} />
 
       <div className="section-block">
         <h3>Findings</h3>

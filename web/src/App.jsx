@@ -58,7 +58,7 @@ export default function App() {
         // Both are best-effort extras: a report fetch failure is fatal to this screen's core
         // purpose (the report is a required deliverable), but the overlay is a nice-to-have —
         // its failure should not block the findings the user actually asked for.
-        const markdown = await fetchReportMarkdown(model, result.findings);
+        const markdown = await fetchReportMarkdown(model, result.findings, result.garuda);
         if (cancelled) return;
         setReportMarkdown(markdown);
 

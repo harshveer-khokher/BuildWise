@@ -1575,3 +1575,50 @@ New tests: `tests/test_site_geometry.py` (12, built on a synthetic sheet drawn t
 they assert exact numbers without the gitignored real drawings, plus one real-case test that skips
 when absent) and 3 in `tests/test_rules_engine.py` for the one-sided upper-bound rule. Suite:
 158/158.
+
+## Garuda: layout-plan cross-check and site context (2026-11-22)
+
+Garuda (now in this repo under `garuda/`) traces the authorities' own sector layout / zoning plans for Chandigarh
+and Mohali onto the map, and matches every plot to Google Open Buildings footprints and 2016-2023 satellite
+heights. BuildWise already reads `Plot No` / `Sector` / `Phase` from the title block, so that address is
+now the hand-off.
+
+### What was added
+- `packages/gis/garuda.py`: a standard-library HTTP client (`BUILDWISE_GARUDA_URL`, default
+  `http://127.0.0.1:8100`; Garuda moved off port 8000 so both run at once) and three findings:
+  - `garuda.plot_area_vs_layout_plan`: the drawing's plot area vs the plot's area on the authority's layout
+    plan. ≤ 5 % -> `pass`; otherwise `ambiguity` (`extraction`, or `instrument_conflict` + `major` beyond
+    12 %). **Never a violation**: Garuda's plan tracing and placement have their own uncertainty.
+  - `garuda.zoned_area_vs_zoning_plan`: the zoning line vs the plan's marked buildable box (Chandigarh zoning
+    frames): `pass` within 10 %, else `ambiguity`; `advisory` when the drawing has no zoning line.
+  - `garuda.existing_structure`: `advisory`, what stands on the plot today (footprint m², storeys).
+  - No address, Garuda down, outside coverage, or plot not traced -> one `unknown` finding (§1 rule 7).
+- Citations: `doc = "layout_plan:<garuda plan id>"`, clause `plot N, sector S`, `url` = the official PDF,
+  `status = seed_unverified` (traced, not a gazette transcription). The satellite advisory cites
+  `google_open_buildings_v3` (`not_stated`).
+- `POST /checks/run` appends those findings and returns a curated `garuda` block. Report routes accept it
+  (`ReportRequest.garuda`) or look it up; Markdown, HTML and PDF reports get a "Site context" section with
+  links (official plan, Garuda Atlas deep link `/atlas/?plot=<id>`, Street View link). Only curated fields
+  cross the boundary, and URLs containing a banned word are dropped (one GMADA file is literally named
+  "Approved Zoning…").
+- `web/src/components/GarudaPanel.jsx` on the results screen (layout-plan vs drawing area, buildable zone,
+  built today, 2016-23 height sparkline, links).
+- `tests/conftest.py` stubs Garuda as unavailable for every test not marked `garuda_live`, so the suite never
+  depends on a running Garuda. `tests/test_garuda.py` (8) runs against an in-process fake Garuda HTTP server.
+  Suite: 166/166.
+
+### Verified
+- Live: BuildWise :8000 + Garuda :8100, a model addressed "Sector-23D / 3400" -> plot found; area 175 vs
+  189.7 m² -> minor ambiguity; zoning line 133.0 vs 129.5 m² -> pass; existing 127 m² building advisory.
+- Live, real drawings `DRAWINGS/Chd house 1` via `/cases/assemble` -> title block "PLOT NO.-1488,
+  SECTOR-40B" -> Garuda: not traced -> `unknown` (correct; that sheet is a scan with partial OCR).
+- Browser (Playwright, headless Chromium): the results screen renders the panel with no page errors.
+
+### Not solved
+- Garuda covers only plots on plans it could trace and place: about 16.7k well-placed residential plots in
+  56 sectors. None of the four sample drawing sets resolves yet (Mohali Phase-4 = Sector 59 failed to trace;
+  the Phase-3B1 / Sector 60 sheet doesn't include those plot numbers; plot 1488 isn't among the OCR'd
+  numbers on scanned 40-B).
+- The official buildable box is not transferred into `BuildingModel.zoned_area`: Garuda's polygon is in map
+  coordinates and the drawing's is local, and aligning them would need front/rear orientation that neither
+  side knows reliably. It is compared by area only.

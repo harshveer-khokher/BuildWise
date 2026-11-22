@@ -67,9 +67,11 @@ def summary_line(findings: list[Finding]) -> str:
     return f"pre-submission check: {n_issues} issues found"
 
 
-def _report_context(model: BuildingModel, findings: list[Finding]) -> dict[str, Any]:
+def _report_context(model: BuildingModel, findings: list[Finding], garuda: dict | None = None) -> dict[str, Any]:
     plot_area_sqm = model.plot_area_sqm
     return {
+        "garuda": garuda if garuda and garuda.get("status") == "found" else None,
+        "garuda_status": garuda,
         "report_title": "mohali-check pre-submission report",
         "generated_at": _dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"),
         "summary_line": summary_line(findings),
@@ -103,14 +105,14 @@ def _load_doc_titles() -> dict[str, dict[str, str]]:
     }
 
 
-def render_markdown(model: BuildingModel, findings: list[Finding]) -> str:
+def render_markdown(model: BuildingModel, findings: list[Finding], garuda: dict | None = None) -> str:
     """A single self-contained Markdown report: which bylaws were checked (with full titles,
     not just doc_ids), every issue with its citation, and a plain pass list -- everything
     CLAUDE.md §1 rule 2 requires (no finding without a citation) laid out for a human to read
     top to bottom, not just machine-consumed. Shares `_report_context()` with render_html/
     render_pdf so the numbers and footer language can't drift between formats.
     """
-    ctx = _report_context(model, findings)
+    ctx = _report_context(model, findings, garuda)
     j = ctx["jurisdiction"]
     doc_titles = _load_doc_titles()
     lines: list[str] = []
@@ -126,6 +128,33 @@ def render_markdown(model: BuildingModel, findings: list[Finding]) -> str:
         "and not a certificate of compliance by GMADA, PUDA, or any authority."
     )
     lines.append("")
+
+    # --- Site context from Garuda (official layout plan + the site today) ----------------
+    g = ctx["garuda"]
+    if g:
+        lines.append("## Site context (Garuda: official layout plan + satellite)")
+        lines.append("")
+        lines.append("| Field | Value |")
+        lines.append("|---|---|")
+        lines.append(f"| Official plot | {g.get('plot_id')} ({g.get('category') or 'category not stated'}) |")
+        if g.get("official_area_m2") is not None:
+            lines.append(f"| Area on the layout plan | {g['official_area_m2']} m² ({sqm_to_sqyd(g['official_area_m2'])} sq yd) |")
+        if g.get("plot_dims_m"):
+            lines.append(f"| Plot dimensions (traced) | {g['plot_dims_m']['width']} m x {g['plot_dims_m']['depth']} m |")
+        if g.get("buildable_zone"):
+            z = g["buildable_zone"]
+            lines.append(f"| Marked buildable zone | {z['area_m2']} m² ({z['width']} m x {z['depth']} m) |")
+        if g.get("covered_area_m2"):
+            lines.append(f"| Built on site today | {g['covered_area_m2']} m² footprint, ~{g.get('estimated_storeys') or '?'} storeys |")
+        lines.append(f"| Plan placement | {g.get('placement_quality')} ({g.get('resolved_as')}) |")
+        links = [f"[{t}]({u})" for t, u in (("official plan", g.get("plan_url")), ("Garuda Atlas", g.get("atlas_url")),
+                                             ("Street View", g.get("street_view_url"))) if u]
+        if links:
+            lines.append(f"| Links | {' · '.join(links)} |")
+        lines.append("")
+    elif ctx["garuda_status"]:
+        lines.append(f"*Garuda layout-plan cross-check: {ctx['garuda_status'].get('status')} — {ctx['garuda_status'].get('message')}*")
+        lines.append("")
 
     # --- Plot & jurisdiction -------------------------------------------------------------
     lines.append("## Plot & jurisdiction")
@@ -331,18 +360,18 @@ def render_markdown(model: BuildingModel, findings: list[Finding]) -> str:
     return text
 
 
-def render_html(model: BuildingModel, findings: list[Finding]) -> str:
+def render_html(model: BuildingModel, findings: list[Finding], garuda: dict | None = None) -> str:
     env = Environment(
         loader=FileSystemLoader(str(_TEMPLATE_DIR)),
         autoescape=select_autoescape(["html", "j2"]),
     )
     template = env.get_template("report.html.j2")
-    html = template.render(**_report_context(model, findings))
+    html = template.render(**_report_context(model, findings, garuda))
     _assert_no_banned_language(html)
     return html
 
 
-def render_pdf(model: BuildingModel, findings: list[Finding]) -> bytes:
+def render_pdf(model: BuildingModel, findings: list[Finding], garuda: dict | None = None) -> bytes:
     """Render the same content as `render_html` as an actual PDF via reportlab platypus.
 
     reportlab was chosen over weasyprint because it's a pure-ish, quick-to-install wheel with no
@@ -366,7 +395,7 @@ def render_pdf(model: BuildingModel, findings: list[Finding]) -> bytes:
         TableStyle,
     )
 
-    ctx = _report_context(model, findings)
+    ctx = _report_context(model, findings, garuda)
     styles = getSampleStyleSheet()
     title_style = styles["Title"]
     normal = styles["Normal"]
@@ -419,6 +448,19 @@ def render_pdf(model: BuildingModel, findings: list[Finding]) -> bytes:
         )
     )
     story.append(meta_table)
+    g = ctx["garuda"]
+    if g:  # site context from Garuda: the authority's layout plan + what is built today
+        story.append(Spacer(1, 6))
+        story.append(Paragraph("Site context (Garuda: official layout plan + satellite)", normal))
+        rows = [["Official plot", f"{g.get('plot_id')} ({g.get('category') or 'category not stated'})",
+                 "Area on layout plan", f"{g.get('official_area_m2')} sq m"]]
+        z = g.get("buildable_zone")
+        rows.append(["Buildable zone", f"{z['area_m2']} sq m" if z else "not marked",
+                     "Built today", f"{g.get('covered_area_m2') or 0} sq m, ~{g.get('estimated_storeys') or '?'} storeys"])
+        gt = Table(rows, colWidths=[32 * mm, 55 * mm, 32 * mm, 55 * mm])
+        gt.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 8), ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+                                ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+        story.append(gt)
     story.append(Spacer(1, 10))
 
     story.append(Paragraph(f"Findings ({len(findings)})", styles["Heading2"]))

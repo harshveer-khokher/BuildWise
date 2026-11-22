@@ -44,6 +44,24 @@
     <div><span class="label">Zoned area on file:</span> {{ "yes" if zoned_area_present else "NO — containment check is unknown, not pass" }}</div>
   </div>
 
+  {% if garuda %}
+  <h2>Site context <span class="citation">(Garuda: the authority's layout plan + satellite)</span></h2>
+  <div class="meta-grid">
+    <div><span class="label">Official plot:</span> {{ garuda.plot_id }} ({{ garuda.category or "category not stated" }})</div>
+    <div><span class="label">Area on the layout plan:</span> {{ garuda.official_area_m2 }} sq m</div>
+    {% if garuda.plot_dims_m %}<div><span class="label">Plot dimensions (traced):</span> {{ garuda.plot_dims_m.width }} m &times; {{ garuda.plot_dims_m.depth }} m</div>{% endif %}
+    <div><span class="label">Marked buildable zone:</span> {% if garuda.buildable_zone %}{{ garuda.buildable_zone.area_m2 }} sq m{% else %}not marked on this plan{% endif %}</div>
+    <div><span class="label">Built on site today:</span> {{ garuda.covered_area_m2 or 0 }} sq m footprint, ~{{ garuda.estimated_storeys or "?" }} storeys</div>
+    <div><span class="label">Plan placement:</span> {{ garuda.placement_quality }} &middot; {{ garuda.resolved_as }}</div>
+    <div><span class="label">Links:</span>
+      {% if garuda.plan_url %}<a href="{{ garuda.plan_url }}">official plan</a> &middot; {% endif %}
+      {% if garuda.atlas_url %}<a href="{{ garuda.atlas_url }}">Garuda Atlas</a> &middot; {% endif %}
+      {% if garuda.street_view_url %}<a href="{{ garuda.street_view_url }}">Street View</a>{% endif %}</div>
+  </div>
+  {% elif garuda_status %}
+  <p class="citation">Garuda layout-plan cross-check: {{ garuda_status.status }} &mdash; {{ garuda_status.message }}</p>
+  {% endif %}
+
   <h2>Findings ({{ findings|length }})</h2>
   <table>
     <thead>

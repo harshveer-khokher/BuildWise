@@ -134,11 +134,11 @@ export function fetchOverlay(model, findings) {
 
 /** Fetches the exact Markdown text the backend renders — the results page shows this verbatim
  * (preview + download), it is never regenerated or altered client-side. */
-export async function fetchReportMarkdown(model, findings) {
+export async function fetchReportMarkdown(model, findings, garuda) {
   const resp = await fetch(`${API_BASE}/report/markdown`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, findings }),
+    body: JSON.stringify({ model, findings, garuda }),
   });
   return asBlobText(resp);
 }

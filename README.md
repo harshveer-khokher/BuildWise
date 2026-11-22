@@ -4,6 +4,17 @@ Pre-submission compliance checker for building drawings in Punjab (GMADA/PUDA) a
 (UT). Upload a drawing, get back violations, ambiguities, and verified fixes — before it enters
 the official approval loop.
 
+BuildWise works at both ends of a building's life:
+
+- **Drawing checker** (this repo's `packages/` + `web/`): checks a drawing set against cited rules
+  before submission.
+- **Garuda** ([`garuda/`](garuda/README.md)): the city-scale layer. It traces the authorities' own sector
+  layout and zoning plans for Chandigarh and Mohali onto the map, matches ~332,000 buildings to their
+  plots with 2016-2023 satellite heights, and flags where the built city departs from its plans. Its
+  scrolling 3D **Atlas** turns that into seven analyses (rule changes, unused floor area, neighbour
+  effects, violation risk, density, heat, inequality). A drawing's title-block address is looked up in
+  Garuda, so every check is cross-referenced with the official plot and what stands on it today.
+
 BuildWise never outputs "approved" or "compliant." It is not a sanction, and it never claims to
 be one. Every run instead reports **`pre-submission check: N issues found`**, with a citation
 (rule id, source document, clause, version) attached to every single finding.
@@ -84,8 +95,11 @@ packages/
   ambiguity/  Classification + submission-ready justification dossiers
   report/   Overlay/PDF/HTML rendering
   api/      FastAPI backend
-web/        React frontend (upload -> confirm model -> findings -> report)
-tests/      143 tests, segmented so synthetic fixtures never get reported as real accuracy
+  gis/      Garuda client: title-block address -> official plot -> cross-check findings
+web/        React frontend (upload -> confirm model -> findings -> site context -> report)
+garuda/     City-scale layer: plan tracing, georeferencing, building flags, lookup API, Atlas
+            (see garuda/README.md)
+tests/      166 tests, segmented so synthetic fixtures never get reported as real accuracy
 ```
 
 ### From upload to findings
@@ -105,8 +119,12 @@ tests/      143 tests, segmented so synthetic fixtures never get reported as rea
 5. **Fix**: for violations with a known remedy shape, a grid-search solver proposes geometric
    edits (shrink a wall, trim a projection) and **re-runs the entire rule pack** against each
    candidate, keeping only ones that don't regress a different rule elsewhere.
-6. **Report**: findings, the overlay, and (where relevant) ambiguity dossiers export to PDF/HTML,
-   always with the "pre-submission check" framing, never a verdict.
+6. **Cross-check**: the title block's plot number and sector/phase are looked up in Garuda. The
+   drawing's plot area and zoning line are compared with the authority's layout plan, and the
+   structure standing on the plot today is reported. A disagreement is an *ambiguity*, never a
+   violation; no address or no Garuda gives `unknown`.
+7. **Report**: findings, the overlay, the site context and (where relevant) ambiguity dossiers export
+   to PDF/HTML, always with the "pre-submission check" framing, never a verdict.
 
 ## Running it
 
@@ -121,6 +139,13 @@ npm install
 npm run dev                          # prints its local URL, typically http://localhost:5173
 ```
 
+**Layout-plan cross-check (optional, recommended):** run the Garuda service
+(`cd garuda && python -m garuda serve`, port 8100; override with `BUILDWISE_GARUDA_URL`). Garuda needs
+its pipeline output first (`python -m garuda run`; see [`garuda/README.md`](garuda/README.md)). BuildWise then
+looks up the plot address from the title block in the authority's own layout plan and adds a site-context
+section (official plot area and buildable zone, what is built there today, links) plus cross-check
+findings. If Garuda isn't running, those checks report `unknown`, never pass. See `INTEGRATION.md`.
+
 DWG uploads require the [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter)
 installed on the machine running the backend (a free, official, non-pip-installable desktop tool
 — no open-source library reads native DWG). PDF and DXF need nothing extra. If the converter
@@ -128,7 +153,8 @@ isn't found, a DWG upload fails loudly with install instructions rather than sil
 the file; point `CHD_ODA_CONVERTER_PATH` at it directly if it isn't in a default install location.
 
 ```bash
-python -m pytest tests/ -q           # 143 tests
+python -m pytest tests/ -q           # 166 tests (Garuda is stubbed unless marked garuda_live)
+cd garuda && python -m pytest tests -q   # 33 Garuda tests
 make corpus                          # re-run PDF -> clauses -> rule YAML -> verify -> REPORT.md
 make eval                            # findings vs. truth, precision/recall (segmented by provenance)
 ```
@@ -136,13 +162,16 @@ make eval                            # findings vs. truth, precision/recall (seg
 ## Status
 
 Past first integration (Stage 2 of the build plan in `CLAUDE.md` §11): upload → parse → assemble
-→ confirm → check → report runs end to end on real drawings, across two jurisdictions, with real
-DWG/DXF/PDF ingestion.
+→ confirm → check → cross-check → report runs end to end on real drawings, across two jurisdictions,
+with real DWG/DXF/PDF ingestion. The plot line, zoning line and setbacks are read from the drawings
+themselves, and Garuda supplies the authority's own plot for comparison.
 
 Known, disclosed gaps rather than silent ones:
 
-- Site/zoning sheet parsing (plot polygon + zoned-area tracing) isn't implemented yet — containment
-  correctly reports `unknown` rather than a guessed pass.
+- Plot and zoning lines are recovered only when the drawing labels them (as real Mohali submissions
+  do); an unlabelled sheet leaves containment at `unknown` rather than a guessed pass.
+- Garuda covers only plots on plans that are published online and that it traced and placed: 109 of
+  189 sheets, 33,411 plots. Elsewhere the cross-check reports `unknown`.
 - Several Chandigarh rules (ground coverage, FAR, height/storeys by plot-size band) are
   transcribed and verified but held at `enforced: false` pending marla/kanal band resolution.
 - `make eval`'s headline numbers are computed from real and mutated-real cases only — synthetic

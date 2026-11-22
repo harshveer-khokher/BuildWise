@@ -31,6 +31,8 @@ Endpoints (contract, also mirrored in INTEGRATION.md):
         body: {"model": BuildingModel, "findings": [Finding, ...] | omitted}
         If findings is omitted, runs run_checks(model) first. Thin wrapper over
         packages.report.overlay.build_overlay.
+        Also appends the Garuda layout-plan cross-check findings (packages.gis.garuda) and returns
+        a curated "garuda" site-context block (official plot, zone, site today, links).
     POST /report/html                   -> text/html
     POST /report/pdf                    -> application/pdf
         Same body shape as /overlay. Thin wrapper over packages.report.render.
@@ -51,6 +53,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 
 from packages.api import checks, parsing
+from packages.gis import garuda as garuda_gis
 from packages.parser import dwg_convert
 from packages.report.overlay import build_overlay
 from packages.report.render import render_html, render_markdown, render_pdf, summary_line
@@ -116,10 +119,27 @@ class OverlayRequest(BaseModel):
 class ReportRequest(BaseModel):
     model: BuildingModel
     findings: list[Finding] | None = None
+    garuda: dict | None = None
+    """Garuda site context as returned by /checks/run; looked up again if omitted."""
+
+
+def _garuda(model: BuildingModel) -> dict:
+    """Layout-plan / site-today lookup in Garuda (packages.gis.garuda). Never raises: an
+    unreachable Garuda is reported as status "unavailable" and surfaces as an `unknown` finding."""
+    try:
+        return garuda_gis.lookup(model)
+    except Exception as exc:  # noqa: BLE001
+        return {"status": "unavailable", "message": f"Garuda lookup failed: {exc}", "record": None}
 
 
 def _findings_for(model: BuildingModel, findings: list[Finding] | None) -> list[Finding]:
-    return findings if findings is not None else checks.run_checks(model)
+    if findings is not None:
+        return findings
+    return checks.run_checks(model) + garuda_gis.findings(model, _garuda(model))
+
+
+def _garuda_context(payload: "ReportRequest") -> dict:
+    return payload.garuda if payload.garuda is not None else garuda_gis.summary(_garuda(payload.model))
 
 
 # --------------------------------------------------------------------------------------------
@@ -512,10 +532,14 @@ def confirm_model(payload: ConfirmRequest) -> dict:
 @app.post("/checks/run")
 def run_checks_route(payload: ChecksRunRequest) -> dict:
     findings, engine_source, engine_error = checks.run_checks_with_source(payload.model)
+    # Cross-check against the authority's own layout plan and the site today (Garuda).
+    g = _garuda(payload.model)
+    findings = list(findings) + garuda_gis.findings(payload.model, g)
     response = {
         "summary": summary_line(findings),
         "engine_source": engine_source,
         "findings": findings,
+        "garuda": garuda_gis.summary(g),
     }
     if engine_error:
         # The real engine raised evaluating this model and we fell back to fixture findings
@@ -533,21 +557,21 @@ def overlay_route(payload: OverlayRequest) -> dict:
 @app.post("/report/html", response_class=HTMLResponse)
 def report_html_route(payload: ReportRequest) -> HTMLResponse:
     findings = _findings_for(payload.model, payload.findings)
-    html = render_html(payload.model, findings)
+    html = render_html(payload.model, findings, garuda=_garuda_context(payload))
     return HTMLResponse(content=html)
 
 
 @app.post("/report/pdf")
 def report_pdf_route(payload: ReportRequest) -> Response:
     findings = _findings_for(payload.model, payload.findings)
-    pdf_bytes = render_pdf(payload.model, findings)
+    pdf_bytes = render_pdf(payload.model, findings, garuda=_garuda_context(payload))
     return Response(content=pdf_bytes, media_type="application/pdf")
 
 
 @app.post("/report/markdown")
 def report_markdown_route(payload: ReportRequest) -> Response:
     findings = _findings_for(payload.model, payload.findings)
-    text = render_markdown(payload.model, findings)
+    text = render_markdown(payload.model, findings, garuda=_garuda_context(payload))
     return Response(
         content=text,
         media_type="text/markdown",

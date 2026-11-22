@@ -1,6 +1,8 @@
 # Real drawings carry owner names, plot numbers and architect seals (CLAUDE.md §10.7).
 # Only truth/ and mutation specs are committed; never the raw real drawings.
 packages/cases/real/
+# Local folder of real client drawings (owner names, seals): never committed
+DRAWINGS/
 
 # Python
 __pycache__/

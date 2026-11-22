@@ -1247,3 +1247,12 @@ input[type="file"] {
 .site-geom__notes li {
   margin-bottom: 0.3rem;
 }
+
+/* Garuda site-context panel (layout plan + the site today) */
+.garuda__table { width: 100%; border-collapse: collapse; margin: 0.5rem 0; }
+.garuda__table th, .garuda__table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid rgba(127, 127, 127, 0.25); }
+.garuda__table th { font-weight: 500; opacity: 0.8; width: 45%; }
+.garuda__spark { margin: 0.5rem 0; color: #175cd3; }
+.garuda__spark svg { width: 220px; height: 56px; display: block; }
+.garuda__spark figcaption { font-size: 0.85em; opacity: 0.8; }
+.garuda__links { display: flex; gap: 1rem; flex-wrap: wrap; }
