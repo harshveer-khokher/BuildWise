@@ -41,6 +41,8 @@ python -m pytest tests -q     # unit tests (no network / big data needed)
 - 33,411 plots (Mohali 20,203, Chandigarh 13,208). Placement by plot: good 7,890 / fair 8,813 / poor 16,708.
 - Overall flag: high 2,416, possible 6,892, within limits 16,767, no data (no building) 7,336.
   Heights are "no data" until Earth Engine is authenticated.
+- Current outputs (heights included, `outputs/summary.json`): high 2,428, possible 7,376, within limits
+  16,271, no data 7,336. 108 plans contribute plots after de-duplication.
 - A full rerun takes ~70 min for plan tracing (5 workers) + ~5 min for everything else.
 
 ## Garuda Atlas (analyses + scrollytelling web app)

@@ -4,10 +4,10 @@
     python -m garuda run --force      # recompute everything except the raw downloads
     python -m garuda plans [--only X] # just trace/georeference plans
     python -m garuda analyze          # merge plans + block registration + heights (if EE) + metrics + flags + export
-    python -m garuda serve            # lookup API + map viewer on http://127.0.0.1:8000
+    python -m garuda serve            # lookup API + map viewer on http://127.0.0.1:8100 (BuildWise owns :8000)
     python -m garuda status           # what exists, placement quality, flag counts
     python -m garuda atlas            # Earth Engine yearly heights / NDVI / heat + the 7 analyses -> atlas/data
-                                      #   then open http://127.0.0.1:8000/atlas/ (via `serve`)
+                                      #   then open http://127.0.0.1:8100/atlas/ (via `serve`)
 """
 from __future__ import annotations
 

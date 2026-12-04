@@ -61,9 +61,15 @@ disagreement is always an **ambiguity, never a violation**. Details: [`../INTEGR
 ## Results (full run)
 
 - 332,302 buildings (confidence ≥ 0.65); 189 plan sheets downloaded, 109 traced and placed
-  (82 Chandigarh, 27 Mohali); 33,411 plots.
+  (82 Chandigarh, 27 Mohali), 108 of which contribute plots after de-duplication; 33,411 plots.
+- Coverage: 80 Chandigarh sector/sub-sector areas across 32 sectors, and Mohali sectors 53-56, 60, 61,
+  63-67, 69-71, 73, 77, 78 plus Aerocity and Eco City. Not covered: Mohali sectors 48-52, 57-59, 62, 68,
+  72, 74-76 and 79 onward, IT City, MediCity, Kharar and Zirakpur, and the rest of Chandigarh. Only good
+  or fair placements (16,660 plots, 56 sectors) feed the Atlas.
 - Placement: good 7,890 / fair 8,813 / poor 16,708 plots.
-- Flags: high 2,416 / possible 6,892 / within limits 16,767 / no building 7,336.
+- Flags, with Earth Engine heights (`outputs/summary.json`): high 2,428 / possible 7,376 /
+  within limits 16,271 / no building 7,336. By check (high / possible): coverage 628 / 3,897,
+  encroachment 1,670 / 2,205, setbacks 386 / 2,618, height 17 / 874.
 - Atlas (16,660 well-placed residential plots): Punjab's 2021 rules raised Mohali houses by 0.61 m
   relative to Chandigarh (p = 0.0002) while Chandigarh's 2017 change had no measurable effect; about
   60 % of legal floor area is used; building up is 2.8x as likely when half the neighbours have done
